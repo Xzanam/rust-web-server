@@ -1,16 +1,37 @@
-use std::net::{TcpListener, TcpStream};
 use std::io::{BufReader, prelude::*};
+use std::net::{TcpListener, TcpStream};
 
-fn handle_connection(mut stream: TcpStream) { 
-    let reader  = BufReader::new( &stream);
-    let http_request : Vec<_> = reader.lines()
-                                                .map(|result| result.unwrap())
-                                                .take_while(|line| !line.is_empty())
-                                                .collect();
+fn handle_connection(mut stream: TcpStream) {
+    let reader = BufReader::new(&stream);
+    let http_request: String = reader.lines().next().unwrap().unwrap();
 
-                                                let hello = "hello World";
-    let  reponse = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}", hello.len(), hello);
-    stream.write_all(reponse.as_bytes()).unwrap();
+    let (status, file_name) = match &http_request[..] {
+        "GET / HTTP/1.1" => (
+            "HTTP/1.1 200 OK",
+            "hello.html", 
+        ),
+        "GET /sleep HTTP/1.1" => {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            (
+                "HTTP/1.1 200 OK",
+                "hello.html", 
+            )
+        },
+
+        _ => (
+            "HTTP/1.1 404 NOT FOUND",
+            "404.html",
+        ),
+    };
+    let contents = std::fs::read_to_string(file_name).unwrap();
+
+    let response = format!(
+        "{}\r\nContent-Length: {}\r\n\r\n{}",
+        status,
+        contents.len(),
+        contents
+    );
+    stream.write_all(response.as_bytes()).unwrap();
 }
 
 fn main() {
@@ -19,5 +40,4 @@ fn main() {
         let stream = stream.unwrap();
         handle_connection(stream);
     }
-
 }
