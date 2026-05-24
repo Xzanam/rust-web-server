@@ -11,11 +11,18 @@ impl Worker {
 
         let thread = thread::spawn(move || { 
             loop { 
-                let job = receiver.lock().unwrap().recv().unwrap();
-                println!("Worker {id} got a job; Executing..");
-                job();
+                let message = receiver.lock().unwrap().recv();
+                match message  { 
+                    Ok(job) =>  { 
+                        println!("Worker {id} got a job. Executing...");
+                        job();
+                    }
+                    Err(_) => { 
+                        println!("Worker {id} disconnected. Shutting down...");
+                        break;
+                    }
+                }
             }
-
         });
  
         Worker { 
@@ -29,7 +36,7 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 
 pub struct ThreadPool { 
     workers: Vec<Worker>, 
-    sender : mpsc::Sender<Job>
+    sender : Option<mpsc::Sender<Job>>
 }
 
 impl ThreadPool {
@@ -45,7 +52,7 @@ impl ThreadPool {
             workers.push(Worker::new(id, Arc::clone(&receiver)));
         }
 
-        ThreadPool { workers, sender}
+        ThreadPool { workers, sender : Some(sender)} 
     } 
 
     pub fn execute<F>(&self , f: F)
@@ -56,7 +63,19 @@ impl ThreadPool {
         //'static -> because we don't know how long the thread will take to execute - so the closure is valid for the whole lifetime of the running program
     {
         let job = Box::new(f);
-        self.sender.send(job).unwrap();
+        self.sender.as_ref().unwrap().send(job).unwrap();
     }
 }
 
+impl Drop for ThreadPool { 
+
+    fn drop(&mut self) { 
+        //Because we need to take the ownership of sender to drop it, we wrap it in Option<T> 
+        //once the sender is dropped. reciever.lock().unwrap().recv() function in Worker panics and breaks out of the loop
+        drop(self.sender.take());
+        for worker in  self.workers.drain(..) { 
+            println!("Shutting down worker : {}", worker.id);
+            worker.thread.join().unwrap();
+        }
+    }
+}
